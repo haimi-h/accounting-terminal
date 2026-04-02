@@ -516,8 +516,67 @@ const useAttendanceStats = (employees: Employee[]) => {
 
 const PayrollHRManagement: React.FC<PayrollHRManagementProps> = ({ searchTerm: globalSearch }) => {
   // États principaux
-  const [departments, setDepartments] = useState<Department[]>(MOCK_DEPARTMENTS);
-  const [employees, setEmployees] = useState<Employee[]>(MOCK_EMPLOYEES);
+  // const [departments, setDepartments] = useState<Department[]>(MOCK_DEPARTMENTS);
+  // const [employees, setEmployees] = useState<Employee[]>(MOCK_EMPLOYEES);
+  useEffect(() => {
+  const fetchPayrollData = async () => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    try {
+      // Fetch departments
+      const deptRes = await fetch('http://localhost:3001/api/payroll/departments', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const deptData = await deptRes.json();
+      if (deptData.success && deptData.data.length > 0) {
+        const mapped = deptData.data.map((d: any) => ({
+          id: d.id,
+          name: d.name,
+          code: d.code,
+          description: d.description || '',
+          color: d.color || '#3B82F6',
+          actions: d.actions || [],
+          employeeIds: [],
+          isActive: d.is_active,
+        }));
+        setDepartments(mapped);
+      }
+
+      // Fetch employees
+      const empRes = await fetch('http://localhost:3001/api/payroll/employees', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const empData = await empRes.json();
+      if (empData.success && empData.data.length > 0) {
+        const mapped = empData.data.map((e: any) => ({
+          id: e.id,
+          firstName: e.first_name,
+          lastName: e.last_name,
+          photo: e.photo,
+          role: e.role,
+          level: e.level,
+          departmentId: e.department_id,
+          faydaNumber: e.fayda_number,
+          phone: e.phone || '',
+          email: e.email || '',
+          grossSalary: Number(e.gross_salary),
+          bankAccount: e.bank_account,
+          bankName: e.bank_name,
+          status: e.status,
+          attendanceStatus: 'absent' as const,
+          hireDate: e.hire_date,
+          contractType: e.contract_type,
+        }));
+        setEmployees(mapped);
+      }
+    } catch (err) {
+      console.error('Failed to fetch payroll data:', err);
+    }
+  };
+  fetchPayrollData();
+}, []);
+  const [departments, setDepartments] = useState<Department[]>([]);
+const [employees, setEmployees] = useState<Employee[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [payrollCalculations, setPayrollCalculations] = useState<PayrollCalculation[]>([]);

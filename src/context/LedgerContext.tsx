@@ -1,6 +1,6 @@
-// src/context/LedgerContext.tsx
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Transaction, Lang, CompanyProfile, DocFile } from '../types/index';
+import { transactionService } from '../services/transaction.service';
 
 interface LedgerContextType {
   transactions: Transaction[];
@@ -15,56 +15,134 @@ interface LedgerContextType {
   setDocs: React.Dispatch<React.SetStateAction<DocFile[]>>;
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  isLoadingTransactions: boolean;
+  summary: {
+    totalIncome: number;
+    totalExpense: number;
+    balance: number;
+    count: number;
+  };
+  refetchTransactions: () => void;
 }
 
 const LedgerContext = createContext<LedgerContextType | undefined>(undefined);
 
-// Initial Data Mockups
-const initialTransactions: Transaction[] = [
-  { id: 't1', date: new Date(), source: 'Telebirr', motif: 'Consulting IT (Addis)', amount: 2500, type: 'INCOME', has_file: true, receipt_hash: 'hash_x9s8' },
-  { id: 't2', date: new Date(), source: 'Cash', motif: 'Macchiato', amount: 35, type: 'INCOME', has_file: false },
-  { id: 't3', date: new Date(), source: 'CBE', motif: 'Office Rent (Bole)', amount: -15000, type: 'EXPENSE', has_file: true, file_type: 'JPG' },
-  { id: 't4', date: new Date(), source: 'Telebirr', motif: 'Project Alpha', amount: 12000, type: 'INCOME', has_file: false },
-  { id: 't5', date: new Date(), source: 'Cash', motif: 'Supplies', amount: -2000, type: 'EXPENSE', has_file: false },
-  { id: 't6', date: new Date(), source: 'CBE', motif: 'Consulting Fee', amount: 8500, type: 'INCOME', has_file: false },
-  { id: 't7', date: new Date(), source: 'Telebirr', motif: 'Advance Payment', amount: 20000, type: 'INCOME', has_file: true },
-];
-
 const initialProfile: CompanyProfile = {
   initial: 'A.',
-  name: 'Abyssinia CyberSec PLC',
+  name: 'Abyssinia Terminal',
   address: 'Addis Ababa, Bole Sub-city, Woreda 03',
   tag: 'HQ',
-  tin: '0045992188',
+  tin: 'PENDING',
   phone: '+251 911 234 567'
 };
 
-const initialDocs: DocFile[] = [
-  { name: 'Comm_Licence_2024.pdf', url: '#', type: 'application/pdf', date: '2024-01-01' },
-  { name: 'Office_Lease.jpg', url: '#', type: 'image/jpeg', date: '2024-02-15' }
-];
+const initialDocs: DocFile[] = [];
 
 export const LedgerProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [language, setLanguage] = useState<Lang>('en');
   const [profile, setProfile] = useState<CompanyProfile>(initialProfile);
   const [docs, setDocs] = useState<DocFile[]>(initialDocs);
   const [activeTab, setActiveTab] = useState('general-table');
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
+  const [summary, setSummary] = useState({
+    totalIncome: 0,
+    totalExpense: 0,
+    balance: 0,
+    count: 0,
+  });
+
+  const fetchTransactions = async () => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+
+    setIsLoadingTransactions(true);
+    try {
+      const result = await transactionService.getAll();
+      // Map backend shape to frontend Transaction type
+      const mapped = result.transactions.map(t => ({
+        id: t.id,
+        date: new Date(t.date),
+        source: t.source as 'Telebirr' | 'CBE' | 'Cash',
+        item_name: t.item_name,
+        motif: t.motif,
+        amount: t.type === 'EXPENSE' ? -Math.abs(t.amount) : Math.abs(t.amount),
+        type: t.type as 'INCOME' | 'EXPENSE',
+        receipt_hash: t.receipt_hash,
+        has_file: t.has_file,
+        file_type: t.file_type as 'PDF' | 'JPG' | undefined,
+      }));
+      setTransactions(mapped);
+      setSummary(result.summary);
+    } catch (err) {
+      console.error('Failed to fetch transactions:', err);
+    } finally {
+      setIsLoadingTransactions(false);
+    }
+  };
+
+  // Fetch on mount if token exists
+  useEffect(() => {
+    fetchTransactions();
+  }, []);
+
+  const addTransaction = async (transaction: Transaction) => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      setTransactions(prev => [transaction, ...prev]);
+      return;
+    }
+    try {
+      await transactionService.create({
+        date: transaction.date instanceof Date
+          ? transaction.date.toISOString()
+          : transaction.date,
+        source: transaction.source,
+        item_name: transaction.item_name,
+        motif: transaction.motif,
+        amount: Math.abs(transaction.amount),
+        type: transaction.type,
+        vat_applicable: false,
+      });
+      await fetchTransactions();
+    } catch (err) {
+      console.error('Failed to add transaction:', err);
+      setTransactions(prev => [transaction, ...prev]);
+    }
+  };
+
+  const deleteTransaction = async (id: string) => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      setTransactions(prev => prev.filter(t => t.id !== id));
+      return;
+    }
+    try {
+      await transactionService.delete(id);
+      setTransactions(prev => prev.filter(t => t.id !== id));
+      setSummary(prev => ({ ...prev, count: prev.count - 1 }));
+    } catch (err) {
+      console.error('Failed to delete transaction:', err);
+    }
+  };
 
   return (
-    <LedgerContext.Provider value={{ 
-      transactions, 
+    <LedgerContext.Provider value={{
+      transactions,
       setTransactions,
-      addTransaction: (transaction: Transaction) => setTransactions(prev => [transaction, ...prev]),
-      deleteTransaction: (id: string) => setTransactions(prev => prev.filter(t => t.id !== id)),
-      language, 
+      addTransaction,
+      deleteTransaction,
+      language,
       setLanguage,
       profile,
       setProfile,
       docs,
       setDocs,
       activeTab,
-      setActiveTab
+      setActiveTab,
+      isLoadingTransactions,
+      summary,
+      refetchTransactions: fetchTransactions,
     }}>
       {children}
     </LedgerContext.Provider>

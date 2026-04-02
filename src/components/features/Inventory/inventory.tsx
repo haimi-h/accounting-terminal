@@ -789,7 +789,51 @@ interface InventoryProps { searchTerm?: string; }
 
 const Inventory: React.FC<InventoryProps> = ({ searchTerm: globalSearch }) => {
   const { transactions } = useLedger() || { transactions: [] };
+  // const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+
+// Fetch real products from backend on mount
+useEffect(() => {
+  const fetchProducts = async () => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    try {
+      setIsLoading(true);
+      const response = await fetch('http://localhost:3001/api/inventory', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (data.success && data.data.length > 0) {
+        // Map backend shape to frontend Product type
+        const mapped = data.data.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          sellingPrice: p.selling_price,
+          consumedCount: 0,
+          availableVolume: p.available_volume,
+          initialStock: p.initial_stock,
+          threshold: p.threshold,
+          reorderDate: null,
+          advanceNoticeDays: p.advance_notice_days,
+          lastConsumption: new Date(),
+          consumptionHistory: [],
+          unitCostHistory: [],
+          adjustments: [],
+          defaultSupplier: p.default_supplier,
+          isActive: p.is_active,
+          cump: p.cump,
+        }));
+        setProducts(mapped);
+      }
+    } catch (err) {
+      console.error('Failed to fetch products:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+  fetchProducts();
+}, []);
   const [searchTerm, setSearchTerm] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [liveUpdates, setLiveUpdates] = useState<CoreLedgerEntry[]>([]);

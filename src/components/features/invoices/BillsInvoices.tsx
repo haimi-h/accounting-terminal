@@ -561,7 +561,46 @@ const BillsInvoices: React.FC<BillsInvoicesProps> = ({ initialDocType = 'facture
 
   const handlePrint = () => window.print();
 
-  const handleExportPDF = () => {
+  // const handleExportPDF = () => {
+  //   document.body.classList.add('printing-pdf');
+  //   window.print();
+  //   document.body.classList.remove('printing-pdf');
+  // };
+  const handleExportPDF = async () => {
+    // Save to backend before printing
+    const token = localStorage.getItem('token');
+    if (token && lines.length > 0) {
+      try {
+        await fetch('http://localhost:3001/api/invoices', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            issue_date: docData.issueDate || new Date().toISOString().split('T')[0],
+            due_date: docData.dueDate || undefined,
+            client_name: docData.clientName || 'Unknown Client',
+            client_tin: docData.clientTIN || undefined,
+            client_address: docData.clientAddress || undefined,
+            // tax_rate: docData.taxRate || 15,
+            tax_rate: docData.taxRate > 1 ? docData.taxRate : (docData.taxRate * 100) || 15,
+            discount_global: docData.discountGlobal || 0,
+            payment_terms: docData.paymentTerms || undefined,
+            notes: docData.notesLegales || undefined,
+            lines: lines.map(line => ({
+              description: line.description,
+              quantity: line.quantity,
+              unit_price: line.unitPrice,
+              tax_rate: line.taxRate || 15,
+            })),
+          }),
+        });
+        console.log('Invoice saved to backend');
+      } catch (err) {
+        console.error('Failed to save invoice:', err);
+      }
+    }
     document.body.classList.add('printing-pdf');
     window.print();
     document.body.classList.remove('printing-pdf');
